@@ -17,7 +17,7 @@ The pre-built output files (`data_processed/`) are included so you can run the a
 Read_Polymarket_dataset/
 ├── 01-build_market_index.py      # Parse raw dataset → markets_index.json
 ├── 02-enrich_with_gamma_api.py   # Gamma API enrichment → markets_enriched.json
-├── 03-analysis_nvidia.ipynb      # Example analysis: all Nvidia markets
+├── analysis_nvidia.ipynb         # Example analysis: all Nvidia markets
 ├── data_processed/
 │   ├── markets_index.json        # 3,385 markets · {conditionId, market_id, capture_ts_ms}
 │   └── markets_enriched.json     # 3,385 markets · ~75 fields + tags per market (18 MB)
@@ -35,15 +35,21 @@ Each market folder follows this layout:
 ```
 market=0x{conditionId}/
 ├── book/
-│   ├── token={token_id_0}.ndjson   # outcome 0 — identity metadata
-│   └── token={token_id_1}.ndjson   # outcome 1 — identity metadata
+│   ├── token={token_id_0}.ndjson   # outcome 0 — order book snapshots
+│   └── token={token_id_1}.ndjson   # outcome 1 — order book snapshots
+│       fields: token_id, conditionId, market_id, capture_ts_ms,
+│               best_bid, best_ask, mid, spread_bps,
+│               bid_depth, ask_depth, imbalance, timestamp_ms
 ├── holder/
-│   └── market=0x{conditionId}.ndjson  # top holders per token (snapshot)
+│   └── market=0x{conditionId}.ndjson  # 2 records (one per token)
+│       fields: conditionId, token_id, holders (array), capture_ts_ms
 ├── price/
-│   ├── token={token_id_0}.ndjson   # price time series: {t, p, outcome_index, ...}
-│   └── token={token_id_1}.ndjson
+│   └── token={token_id}.ndjson     # price time series (0–2 files depending on market)
+│       fields: t (unix secs), p (0–1), outcome_index, token_id, conditionId, market_id
 └── trade/
-    └── market=0x{conditionId}.ndjson  # all trades: {timestamp, side, price, size, outcome, ...}
+    └── market=0x{conditionId}.ndjson  # all trades (both tokens combined)
+        fields: conditionId, market_id, asset (token_id), timestamp,
+                side (BUY/SELL), price, size, outcome (Yes/No), outcomeIndex
 ```
 
 > **Important — file format:** The `.ndjson` files in this dataset are **not** standard newline-delimited JSON. Each file contains multiple JSON objects separated by whitespace on a single line. Use `json.JSONDecoder().raw_decode()` to parse them — `json.loads()` will raise `"Extra data"`.
@@ -88,19 +94,23 @@ Key fields added per market:
 | `lastTradePrice` / `bestAsk` | Snapshot prices |
 | `tags` | List of topic tags |
 
-### `03-analysis_nvidia.ipynb`
+### `analysis_nvidia.ipynb`
 
 Example analysis notebook covering all Nvidia-related markets in the dataset.
 
 **Section 1** — Filters all 16 Nvidia markets (case-insensitive), groups them by event type, and displays summary tables:
-- 2× "Will NVIDIA be the largest company in the world by market cap on [date]?" (~$9.15M volume)
-- 14× "Will anyone say [keyword] during the Q2 2025 Nvidia earnings call?"
+- 2× "Will NVIDIA be the largest company in the world by market cap on [date]?" ($419K and $9.15M volume, both resolved Yes)
+- 14× "Will anyone say [keyword] during the Q2 2025 Nvidia earnings call?" (keywords: Datacenter, Inference, China, Networking, Enterprise, Gaming, Automotive, Robotic, Sovereign, Omniverse, Professional, Cosmos, Production, Hopper)
 
-**Section 2** — Deep dive into the December 31 "largest company" market (market_id 516818, $9.15M volume, resolved Yes). Explores each subfolder file by file:
-- `book/` — token identity metadata
-- `price/` — P(Yes)/P(No) time series with chart
-- `trade/` — full trade history with buy/sell breakdown
-- `holder/` — top holders at snapshot date
+**Section 2** — Deep dive into the December 31 "largest company" market (market_id 516818, $9.15M volume, resolved Yes). Explores each subfolder file by file, with actual observed data:
+
+- **`book/`** — 2 files (one per token). Each first object contains: `token_id`, `conditionId`, `market_id`, `capture_ts_ms`, plus order book snapshot fields: `best_bid`, `best_ask`, `mid`, `spread_bps`, `bid_depth`, `ask_depth`, `imbalance`, `timestamp_ms`
+
+- **`price/`** — 1 file in this market (only the No token had price data in the snapshot). 249 records covering 2025-07-20 → 2025-08-20. Fields: `t` (Unix seconds), `p` (probability 0–1), `outcome_index`, `token_id`
+
+- **`trade/`** — 1 file, 1,500 trades from 2025-08-01 → 2025-08-20. Fields: `conditionId`, `market_id`, `asset` (token_id), `timestamp`, `side` (BUY/SELL), `price`, `size`, `outcome` (Yes/No), `outcomeIndex`
+
+- **`holder/`** — 1 file, 2 records (one per token). Fields: `conditionId`, `token_id`, `holders` (array of `{proxyWallet, ...}` objects), `capture_ts_ms`
 
 Section 1 runs on `data_processed/markets_enriched.json` alone. Section 2 requires the raw dataset.
 
