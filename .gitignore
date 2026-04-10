@@ -1,0 +1,16 @@
+# Raw dataset (4.9 GB — download from Kaggle, do not commit)
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db
